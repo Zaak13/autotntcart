@@ -21,10 +21,10 @@ import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
 public class AutoTntCartClient implements ClientModInitializer {
-    private static final int DELAY = 2;
-    private static final int MIN_CHARGE = 5;
+    private static final int DELAY = 1;
+    private static final int MIN_CHARGE = 3;
     private static final int MAX_CHARGE = 22;
-    private static final double FULL_RANGE = 30.0;
+    private static final double FULL_RANGE = 60.0;
 
     private static KeyBinding trigger;
     private static int stage = -1;
