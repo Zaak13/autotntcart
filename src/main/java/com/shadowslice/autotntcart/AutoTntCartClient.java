@@ -22,7 +22,9 @@ import org.lwjgl.glfw.GLFW;
 
 public class AutoTntCartClient implements ClientModInitializer {
     private static final int DELAY = 2;
-    private static final int CHARGE = 22;
+    private static final int MIN_CHARGE = 5;
+    private static final int MAX_CHARGE = 22;
+    private static final double FULL_RANGE = 30.0;
 
     private static KeyBinding trigger;
     private static int stage = -1;
@@ -30,6 +32,7 @@ public class AutoTntCartClient implements ClientModInitializer {
     private static BlockPos clicked;
     private static BlockPos rail;
     private static int railSlot, cartSlot, bowSlot, oldSlot;
+    private static int charge;
 
     @Override
     public void onInitializeClient() {
@@ -49,13 +52,27 @@ public class AutoTntCartClient implements ClientModInitializer {
         p.sendMessage(Text.literal(s), true);
     }
 
+    private static double distance(ClientPlayerEntity p) {
+        return p.getEyePos().distanceTo(Vec3d.ofCenter(rail));
+    }
+
+    private static int chargeFor(double dist) {
+        double k = MathHelper.clamp(dist / FULL_RANGE, 0.0, 1.0);
+        return MIN_CHARGE + (int) Math.round(k * (MAX_CHARGE - MIN_CHARGE));
+    }
+
     private static void aim(ClientPlayerEntity p) {
         Vec3d t = Vec3d.ofCenter(rail);
         Vec3d e = p.getEyePos();
         double dx = t.x - e.x, dy = t.y - e.y, dz = t.z - e.z;
         double flat = Math.sqrt(dx * dx + dz * dz);
+        double power = Math.min(charge / 20.0, 1.0);
+        power = (power * power + power * 2.0) / 3.0;
+        double speed = Math.max(power, 0.1) * 3.0;
+        double g = 0.05;
+        double lift = 0.5 * g * (flat / speed) * (flat / speed) * 20.0;
         p.setYaw((float) (MathHelper.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f);
-        p.setPitch((float) (-(MathHelper.atan2(dy, flat) * 180.0 / Math.PI)));
+        p.setPitch((float) (-(MathHelper.atan2(dy + lift, flat) * 180.0 / Math.PI)));
     }
 
     private static void start(MinecraftClient client) {
@@ -75,6 +92,7 @@ public class AutoTntCartClient implements ClientModInitializer {
             msg(p, "У панелі потрібні рейка, вагонетка з TNT і лук");
             return;
         }
+        charge = chargeFor(distance(p));
         oldSlot = p.getInventory().getSelectedSlot();
         stage = 0;
         wait = 0;
@@ -114,7 +132,7 @@ public class AutoTntCartClient implements ClientModInitializer {
                 aim(p);
                 client.options.useKey.setPressed(true);
                 stage = 3;
-                wait = CHARGE;
+                wait = charge;
             }
             case 3 -> {
                 aim(p);
