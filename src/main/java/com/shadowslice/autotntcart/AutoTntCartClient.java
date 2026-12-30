@@ -62,15 +62,15 @@ public class AutoTntCartClient implements ClientModInitializer {
     }
 
     private static void aim(ClientPlayerEntity p) {
-        Vec3d t = Vec3d.ofCenter(rail);
-        Vec3d e = p.getEyePos();
+        Vec3d t = new Vec3d(rail.getX() + 0.5, rail.getY() + 0.4, rail.getZ() + 0.5);
+        Vec3d e = p.getEyePos().add(0, -0.1, 0);
         double dx = t.x - e.x, dy = t.y - e.y, dz = t.z - e.z;
         double flat = Math.sqrt(dx * dx + dz * dz);
         double power = Math.min(charge / 20.0, 1.0);
         power = (power * power + power * 2.0) / 3.0;
         double speed = Math.max(power, 0.1) * 3.0;
         double g = 0.05;
-        double lift = 0.5 * g * (flat / speed) * (flat / speed) * 20.0;
+        double lift = 0.5 * g * (flat / speed) * (flat / speed);
         p.setYaw((float) (MathHelper.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f);
         p.setPitch((float) (-(MathHelper.atan2(dy + lift, flat) * 180.0 / Math.PI)));
     }
@@ -137,6 +137,10 @@ public class AutoTntCartClient implements ClientModInitializer {
             case 3 -> {
                 aim(p);
                 client.options.useKey.setPressed(false);
+                stage = 4;
+                wait = 3;
+            }
+            case 4 -> {
                 p.getInventory().setSelectedSlot(oldSlot);
                 stage = -1;
             }
