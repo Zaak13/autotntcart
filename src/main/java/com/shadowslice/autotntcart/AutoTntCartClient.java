@@ -27,6 +27,10 @@ public class AutoTntCartClient implements ClientModInitializer {
     private static final double FULL_RANGE = 60.0;
 
     private static KeyBinding trigger;
+    private static KeyBinding anchorKey;
+    private static int anchorSlot, glowSlot;
+    private static BlockPos anchorBase, anchorPos;
+    private static Direction anchorSide;
     private static int stage = -1;
     private static int wait = 0;
     private static BlockPos clicked;
@@ -36,9 +40,11 @@ public class AutoTntCartClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        KeyBinding.Category category = KeyBinding.Category.create(Identifier.of("autotntcart", "main"));
         trigger = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-            "key.autotntcart.trigger", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C,
-            KeyBinding.Category.create(Identifier.of("autotntcart", "main"))));
+            "key.autotntcart.trigger", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, category));
+        anchorKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+            "key.autotntcart.anchor", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, category));
         ClientTickEvents.END_CLIENT_TICK.register(AutoTntCartClient::tick);
     }
 
@@ -98,6 +104,35 @@ public class AutoTntCartClient implements ClientModInitializer {
         wait = 0;
     }
 
+    private static void startAnchor(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
+        if (!(client.crosshairTarget instanceof BlockHitResult hit)
+                || hit.getType() != HitResult.Type.BLOCK) {
+            msg(p, "Дивись на блок");
+            return;
+        }
+        anchorBase = hit.getBlockPos();
+        anchorSide = hit.getSide();
+        anchorPos = client.world.getBlockState(anchorBase).isReplaceable()
+            ? anchorBase : anchorBase.offset(anchorSide);
+        if (!client.world.getBlockState(anchorPos).isReplaceable()) { msg(p, "Немає місця"); return; }
+        anchorSlot = findSlot(p, Items.RESPAWN_ANCHOR);
+        glowSlot = findSlot(p, Items.GLOWSTONE);
+        if (anchorSlot < 0 || glowSlot < 0) {
+            msg(p, "У панелі потрібні якір відродження і світокамінь");
+            return;
+        }
+        oldSlot = p.getInventory().getSelectedSlot();
+        stage = 10;
+        wait = 0;
+    }
+
+    private static void use(MinecraftClient client, int slot, BlockPos pos, Direction dir) {
+        client.player.getInventory().setSelectedSlot(slot);
+        client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND,
+            new BlockHitResult(Vec3d.ofCenter(pos), dir, pos, false));
+    }
+
     private static void tick(MinecraftClient client) {
         ClientPlayerEntity p = client.player;
         if (p == null || client.interactionManager == null || client.world == null) {
@@ -106,6 +141,9 @@ public class AutoTntCartClient implements ClientModInitializer {
         }
         while (trigger.wasPressed()) {
             if (stage == -1) start(client);
+        }
+        while (anchorKey.wasPressed()) {
+            if (stage == -1) startAnchor(client);
         }
         if (stage == -1) return;
         if (wait > 0) { wait--; return; }
@@ -143,6 +181,21 @@ public class AutoTntCartClient implements ClientModInitializer {
             case 4 -> {
                 p.getInventory().setSelectedSlot(oldSlot);
                 stage = -1;
+            }
+            case 10 -> {
+                use(client, anchorSlot, anchorBase, anchorSide);
+                stage = 11;
+                wait = DELAY;
+            }
+            case 11 -> {
+                use(client, glowSlot, anchorPos, Direction.UP);
+                stage = 12;
+                wait = DELAY;
+            }
+            case 12 -> {
+                use(client, anchorSlot, anchorPos, Direction.UP);
+                stage = 4;
+                wait = DELAY;
             }
             default -> stage = -1;
         }
