@@ -7,6 +7,9 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.block.Blocks;
+import net.minecraft.entity.decoration.EndCrystalEntity;
+import net.minecraft.util.math.Box;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.text.Text;
@@ -31,6 +34,11 @@ public class AutoTntCartClient implements ClientModInitializer {
     private static int anchorSlot, glowSlot;
     private static BlockPos anchorBase, anchorPos;
     private static Direction anchorSide;
+    private static KeyBinding crystalKey;
+    private static int obsidianSlot, crystalSlot, tries;
+    private static BlockPos crystalClicked, crystalBase;
+    private static Direction crystalSide;
+    private static boolean needObsidian;
     private static int stage = -1;
     private static int wait = 0;
     private static BlockPos clicked;
@@ -45,6 +53,8 @@ public class AutoTntCartClient implements ClientModInitializer {
             "key.autotntcart.trigger", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, category));
         anchorKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
             "key.autotntcart.anchor", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, category));
+        crystalKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+            "key.autotntcart.crystal", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_B, category));
         ClientTickEvents.END_CLIENT_TICK.register(AutoTntCartClient::tick);
     }
 
@@ -133,6 +143,32 @@ public class AutoTntCartClient implements ClientModInitializer {
             new BlockHitResult(Vec3d.ofCenter(pos), dir, pos, false));
     }
 
+    private static void startCrystal(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
+        if (!(client.crosshairTarget instanceof BlockHitResult hit)
+                || hit.getType() != HitResult.Type.BLOCK) {
+            msg(p, "Дивись на блок");
+            return;
+        }
+        crystalClicked = hit.getBlockPos();
+        crystalSide = hit.getSide();
+        var state = client.world.getBlockState(crystalClicked);
+        needObsidian = !state.isOf(Blocks.OBSIDIAN) && !state.isOf(Blocks.BEDROCK);
+        crystalBase = !needObsidian || state.isReplaceable()
+            ? crystalClicked : crystalClicked.offset(crystalSide);
+        if (needObsidian && !client.world.getBlockState(crystalBase).isReplaceable()) { msg(p, "Немає місця"); return; }
+        if (!client.world.getBlockState(crystalBase.up()).isAir()) { msg(p, "Зверху немає місця"); return; }
+        obsidianSlot = findSlot(p, Items.OBSIDIAN);
+        crystalSlot = findSlot(p, Items.END_CRYSTAL);
+        if (crystalSlot < 0 || (needObsidian && obsidianSlot < 0)) {
+            msg(p, "У панелі потрібні обсидіан і кристал Краю");
+            return;
+        }
+        oldSlot = p.getInventory().getSelectedSlot();
+        stage = needObsidian ? 20 : 21;
+        wait = 0;
+    }
+
     private static void tick(MinecraftClient client) {
         ClientPlayerEntity p = client.player;
         if (p == null || client.interactionManager == null || client.world == null) {
@@ -144,6 +180,9 @@ public class AutoTntCartClient implements ClientModInitializer {
         }
         while (anchorKey.wasPressed()) {
             if (stage == -1) startAnchor(client);
+        }
+        while (crystalKey.wasPressed()) {
+            if (stage == -1) startCrystal(client);
         }
         if (stage == -1) return;
         if (wait > 0) { wait--; return; }
@@ -196,6 +235,28 @@ public class AutoTntCartClient implements ClientModInitializer {
                 use(client, anchorSlot, anchorPos, Direction.UP);
                 stage = 4;
                 wait = DELAY;
+            }
+            case 20 -> {
+                use(client, obsidianSlot, crystalClicked, crystalSide);
+                stage = 21;
+                wait = DELAY;
+            }
+            case 21 -> {
+                use(client, crystalSlot, crystalBase, Direction.UP);
+                stage = 22;
+                wait = DELAY;
+                tries = 10;
+            }
+            case 22 -> {
+                var found = client.world.getEntitiesByClass(
+                    EndCrystalEntity.class, new Box(crystalBase.up()), c -> true);
+                if (!found.isEmpty()) {
+                    client.interactionManager.attackEntity(p, found.get(0));
+                    p.swingHand(Hand.MAIN_HAND);
+                    stage = 4;
+                } else if (--tries <= 0) {
+                    stage = 4;
+                }
             }
             default -> stage = -1;
         }
